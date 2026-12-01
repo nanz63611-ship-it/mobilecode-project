@@ -1,1 +1,38 @@
-{"updated":null,"sources":[],"deals":[]}
+{
+ "updated": "2026-12-01T21:40:17.997Z",
+ "sources": [
+  {
+   "id": "reddit",
+   "name": "Reddit r/AppHookup",
+   "url": "https://www.reddit.com/r/AppHookup/",
+   "status": "blocked",
+   "note": "old.reddit.com 无法访问（HTTP 403）；Reddit 拒绝了匿名访问，未绕过限制。",
+   "count": 0
+  },
+  {
+   "id": "appraven",
+   "name": "AppRaven",
+   "url": "https://appraven.net",
+   "status": "unsupported",
+   "note": "页面由 JavaScript 渲染，没有公开文档接口，未接入（站点可访问，HTTP 200）",
+   "count": 0
+  },
+  {
+   "id": "promies",
+   "name": "Promies",
+   "url": "https://promies.io",
+   "status": "unreachable",
+   "note": "站点无法访问，未采集。",
+   "count": 0
+  },
+  {
+   "id": "dev",
+   "name": "开发者官方网站",
+   "url": "",
+   "status": "unsupported",
+   "note": "没有统一的公开接口，需逐个开发者添加，暂未接入。",
+   "count": 0
+  }
+ ],
+ "deals": []
+}
