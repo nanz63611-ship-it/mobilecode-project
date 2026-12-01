@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: https://*.mzstatic.com; connect-src 'self'; form-action 'none'; base-uri 'none'">
 <title>兑换码管家</title>
 <style>
 :root{--bg1:#eef2ff;--bg2:#fdf2f8;--card:#fff;--text:#1e1b3a;--sub:#6b7280;--line:#e5e7eb;--main:#6366f1;--main2:#8b5cf6;--ok:#10b981;--warn:#f59e0b;--bad:#ef4444}
@@ -44,6 +44,14 @@ button:active{transform:scale(.96)}
 .acts button{flex:1;min-width:84px}
 .del{background:rgba(239,68,68,.12);color:var(--bad)}
 .item.claimed .name,.item.claimed .code{opacity:.5;text-decoration:line-through}
+.view{display:none}.view.on{display:block}
+.mode{display:flex;gap:8px;margin-bottom:16px}.mode button{flex:1}
+.dhead{display:flex;gap:12px;align-items:center}
+.dhead img{width:56px;height:56px;border-radius:13px;background:rgba(99,102,241,.12);flex:none}
+.price{font-size:14px;color:var(--sub)}.price s{margin-right:6px}.price b{color:var(--ok)}
+.src{font-size:13px;color:var(--sub);word-break:break-all}.src a{color:var(--main)}
+.srcrow{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:8px 0;border-top:1px solid var(--line)}
+.notice{font-size:13px;color:var(--sub);line-height:1.6}
 .empty{text-align:center;color:var(--sub);padding:36px 0}
 .toast{position:fixed;left:50%;bottom:30px;transform:translate(-50%,80px);background:#111827;color:#fff;padding:12px 20px;border-radius:99px;opacity:0;transition:.3s;pointer-events:none}
 .toast.show{transform:translate(-50%,0);opacity:1}
@@ -53,7 +61,19 @@ button:active{transform:scale(.96)}
 <body>
 <div class="wrap">
   <h1>兑换码管家</h1>
-  <p class="sub">记录、复制、兑换，数据仅保存在本机浏览器。</p>
+  <p class="sub">自动收集公开限免与兑换码，也可手动记录。你的记录仅保存在本机浏览器。</p>
+  <div class="mode"><button class="tab on" id="m-deals" type="button">自动福利</button><button class="tab" id="m-mine" type="button">我的兑换码</button></div>
+
+  <div class="view on" id="v-deals">
+    <div class="tabs" id="dregion"></div>
+    <div class="tabs" id="dtype"></div>
+    <div class="notice" id="dmeta"></div>
+    <div id="dlist"></div>
+    <div class="card"><b>数据源状态</b><div id="dsrc"></div>
+      <p class="notice">数据由 GitHub Actions 每 30 分钟尝试更新（可能延迟），可在仓库 Actions 页手动触发。只读取公开接口，不登录、不绕过限制。兑换码来自公开帖子，无法确认是否仍可用，请以 App Store 兑换结果为准。</p></div>
+  </div>
+
+  <div class="view" id="v-mine">
 
   <div class="card">
     <form id="form">
@@ -77,6 +97,7 @@ button:active{transform:scale(.96)}
   </div>
   <div class="tabs" id="tabs"></div>
   <div id="list"></div>
+  </div>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -224,6 +245,95 @@ $("file").onchange = async e => {
   e.target.value = "";
 };
 render();
+
+/* ===== 自动福利 ===== */
+let deals = [], dRegion = "cn", dType = "all";
+const TYPES = [["all","全部"],["lifetime","永久/终身"],["code","兑换码"],["free","限免"]];
+const TYPE_LABEL = {lifetime:"永久/终身", code:"公开兑换码", free:"限时免费"};
+const SRC_STATUS = {ok:"正常", blocked:"拒绝匿名访问", unsupported:"未接入", unreachable:"无法访问"};
+function showMode(m) {
+  $("v-deals").classList.toggle("on", m === "deals"); $("v-mine").classList.toggle("on", m === "mine");
+  $("m-deals").classList.toggle("on", m === "deals"); $("m-mine").classList.toggle("on", m === "mine");
+}
+$("m-deals").onclick = () => showMode("deals");
+$("m-mine").onclick = () => showMode("mine");
+function safeUrl(u) { return /^https:\/\//.test(u || "") ? u : ""; }
+function dealCard(d) {
+  const c = mk("div", "card item");
+  const h = mk("div", "dhead");
+  if (safeUrl(d.icon)) { const im = mk("img"); im.src = d.icon; im.alt = ""; im.loading = "lazy"; h.appendChild(im); }
+  const t = mk("div"); t.appendChild(mk("div", "name", d.name || d.title));
+  const p = mk("div", "price");
+  const cur = d.prices && d.prices[dRegion];
+  if (d.origPrice) p.appendChild(mk("s", "", d.origPrice));
+  p.appendChild(mk("b", "", cur ? (cur.price === 0 ? "免费" : cur.text) : "价格未知"));
+  if (d.type === "lifetime") p.appendChild(mk("span", "", "（内购需在应用内确认价格）"));
+  t.appendChild(p); h.appendChild(t); c.appendChild(h);
+  const tags = mk("div", "tags");
+  tags.appendChild(mk("span", "tag", TYPE_LABEL[d.type] || d.type));
+  (d.regions || []).forEach(r => tags.appendChild(mk("span", "tag", REGIONS[r] || r)));
+  tags.appendChild(mk("span", "tag " + (d.verified ? "ok" : "warn"), d.verified ? "价格已核实" : "无法核实"));
+  tags.appendChild(mk("span", "tag", d.expiry ? "有效至 " + d.expiry : "有效期未知"));
+  c.appendChild(tags);
+  (d.codes || []).forEach(k => {
+    c.appendChild(mk("div", "code", k.code));
+    const a = mk("div", "acts");
+    a.appendChild(btn("ghost", "复制兑换码", async () => { await copyText(k.code); toast("已复制兑换码"); }));
+    a.appendChild(btn("primary", "一键兑换", () => {
+      copyText(k.code);
+      window.open(redeemURL({code: k.code, region: dRegion}), "_blank", "noopener,noreferrer");
+      toast("已复制并打开兑换页面");
+    }));
+    a.appendChild(btn("ghost", "存入我的兑换码", () => {
+      if (items.some(i => i.code.toLowerCase() === k.code.toLowerCase() && i.region === dRegion)) { toast("已在我的兑换码中"); return; }
+      items.unshift({id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: d.name || d.title, code: k.code, region: dRegion, expiry: "", claimed: false});
+      save(); render(); toast("已存入");
+    }));
+    c.appendChild(a);
+  });
+  const s = mk("div", "src", "来源：");
+  const sl = safeUrl(d.sourceUrl);
+  if (sl) { const a = mk("a", "", d.sourceName); a.href = sl; a.target = "_blank"; a.rel = "noopener noreferrer"; s.appendChild(a); }
+  else s.appendChild(document.createTextNode(d.sourceName || "未知"));
+  c.appendChild(s);
+  const link = safeUrl(d.storeUrl);
+  if (link) {
+    const a = mk("a", ""); a.href = link.replace(/(apps\.apple\.com\/)[a-z]{2}\//, "$1" + dRegion + "/");
+    a.target = "_blank"; a.rel = "noopener noreferrer";
+    const b = mk("button", "primary", "前往 App Store 领取"); b.type = "button"; b.style.width = "100%";
+    a.appendChild(b); c.appendChild(a);
+  }
+  return c;
+}
+function renderDeals() {
+  const rb = $("dregion"); rb.textContent = "";
+  [["cn","中国区"],["us","美国区"]].forEach(([k, l]) => {
+    const n = deals.filter(d => (d.regions || []).includes(k)).length;
+    rb.appendChild(btn("tab" + (dRegion === k ? " on" : ""), l + " " + n, () => { dRegion = k; renderDeals(); }));
+  });
+  const tb = $("dtype"); tb.textContent = "";
+  TYPES.forEach(([k, l]) => tb.appendChild(btn("tab" + (dType === k ? " on" : ""), l, () => { dType = k; renderDeals(); })));
+  const list = deals.filter(d => (d.regions || []).includes(dRegion) && (dType === "all" || d.type === dType));
+  const box = $("dlist"); box.textContent = "";
+  if (!list.length) {
+    box.appendChild(mk("div", "empty", deals.length ? "该分类暂无福利" : "暂时没有收集到福利。数据源可能不可用，请查看下方数据源状态。"));
+  } else list.forEach(d => box.appendChild(dealCard(d)));
+}
+function renderSources(data) {
+  const box = $("dsrc"); box.textContent = "";
+  (data.sources || []).forEach(s => {
+    const r = mk("div", "srcrow");
+    r.appendChild(mk("span", "", s.name + "：" + (s.note || "")));
+    r.appendChild(mk("span", "tag " + (s.status === "ok" ? "ok" : "warn"), SRC_STATUS[s.status] || s.status));
+    box.appendChild(r);
+  });
+  $("dmeta").textContent = data.updated ? "数据更新时间：" + new Date(data.updated).toLocaleString("zh-CN") : "尚未完成首次自动更新。";
+}
+fetch("data/deals.json", {cache: "no-cache"}).then(r => r.json()).then(data => {
+  deals = Array.isArray(data.deals) ? data.deals : [];
+  renderSources(data); renderDeals();
+}).catch(() => { $("dmeta").textContent = "福利数据加载失败。"; renderDeals(); });
+renderDeals();
 </script>
 </body>
 </html>
