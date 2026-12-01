@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>兑换码管家</title>
+<style>
+:root{--bg1:#eef2ff;--bg2:#fdf2f8;--card:#fff;--text:#1e1b3a;--sub:#6b7280;--line:#e5e7eb;--main:#6366f1;--main2:#8b5cf6;--ok:#10b981;--warn:#f59e0b;--bad:#ef4444}
+@media(prefers-color-scheme:dark){:root{--bg1:#14142b;--bg2:#241433;--card:#1f1f3a;--text:#f3f4f6;--sub:#9ca3af;--line:#33334f}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--text);background:linear-gradient(135deg,var(--bg1),var(--bg2)) fixed;min-height:100vh}
+.wrap{max-width:760px;margin:0 auto;padding:24px 16px 60px}
+h1{margin:8px 0 4px;font-size:28px}
+.sub{color:var(--sub);margin:0 0 20px}
+.card{background:var(--card);border-radius:18px;padding:18px;box-shadow:0 6px 24px rgba(99,102,241,.12);margin-bottom:16px}
+form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+form .full{grid-column:1/-1}
+label{font-size:13px;color:var(--sub);display:block;margin-bottom:4px}
+input,select{width:100%;min-height:44px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font-size:16px}
+input:focus,select:focus{outline:2px solid var(--main);border-color:transparent}
+button{min-height:44px;padding:0 16px;border:0;border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;transition:transform .15s,opacity .15s}
+button:active{transform:scale(.96)}
+.primary{background:linear-gradient(135deg,var(--main),var(--main2));color:#fff}
+.ghost{background:rgba(99,102,241,.12);color:var(--main)}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.toolbar input{flex:1;min-width:140px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tab{background:var(--card);color:var(--sub);border:1px solid var(--line)}
+.tab.on{background:var(--main);color:#fff;border-color:var(--main)}
+.item{display:flex;flex-direction:column;gap:10px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.name{font-size:18px;font-weight:700;word-break:break-all}
+.code{font-family:ui-monospace,Menlo,monospace;font-size:16px;padding:10px 12px;border-radius:10px;background:rgba(99,102,241,.08);word-break:break-all;letter-spacing:.5px}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{font-size:12px;padding:3px 9px;border-radius:99px;background:rgba(99,102,241,.12);color:var(--main)}
+.tag.ok{background:rgba(16,185,129,.15);color:var(--ok)}
+.tag.warn{background:rgba(245,158,11,.18);color:var(--warn)}
+.tag.bad{background:rgba(239,68,68,.15);color:var(--bad)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.acts button{flex:1;min-width:84px}
+.del{background:rgba(239,68,68,.12);color:var(--bad)}
+.item.claimed .name,.item.claimed .code{opacity:.5;text-decoration:line-through}
+.empty{text-align:center;color:var(--sub);padding:36px 0}
+.toast{position:fixed;left:50%;bottom:30px;transform:translate(-50%,80px);background:#111827;color:#fff;padding:12px 20px;border-radius:99px;opacity:0;transition:.3s;pointer-events:none}
+.toast.show{transform:translate(-50%,0);opacity:1}
+@media(max-width:520px){form{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>兑换码管家</h1>
+  <p class="sub">记录、复制、兑换，数据仅保存在本机浏览器。</p>
+
+  <div class="card">
+    <form id="form">
+      <div class="full"><label>软件名称</label><input id="name" required maxlength="60" placeholder="例如：Things 3"></div>
+      <div class="full"><label>兑换码</label><input id="code" required maxlength="80" placeholder="例如：ABCD1234EFGH" autocapitalize="characters"></div>
+      <div><label>适用地区</label>
+        <select id="region">
+          <option value="cn">中国</option><option value="us">美国</option><option value="hk">中国香港</option>
+          <option value="jp">日本</option><option value="gb">英国</option><option value="all">全球通用</option>
+        </select></div>
+      <div><label>有效期（可不填）</label><input id="expiry" type="date"></div>
+      <button class="primary full" type="submit">添加兑换码</button>
+    </form>
+  </div>
+
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="搜索软件名称或兑换码">
+    <button class="ghost" id="export">导出</button>
+    <button class="ghost" id="import">导入</button>
+    <input id="file" type="file" accept="application/json" hidden>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div id="list"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const KEY = "redeem_codes_v1";
+const REGIONS = {cn:"中国",us:"美国",hk:"中国香港",jp:"日本",gb:"英国",all:"全球通用"};
+const FILTERS = [["all","全部"],["todo","未领取"],["done","已领取"],["expired","已过期"]];
+let items = [];
+try { items = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { items = []; }
+if (!Array.isArray(items)) items = [];
+let filter = "all";
+const $ = id => document.getElementById(id);
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(items)); }
+  catch (e) { toast("保存失败：请关闭无痕模式或检查存储空间"); }
+}
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 1800);
+}
+function daysLeft(exp) {
+  if (!exp) return null;
+  const end = new Date(exp + "T23:59:59");
+  return Math.ceil((end - new Date()) / 86400000);
+}
+function isExpired(it) { const d = daysLeft(it.expiry); return d !== null && d < 0; }
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+  }
+}
+function redeemURL(it) {
+  const cc = it.region === "all" ? "" : "/" + it.region;
+  return "https://apps.apple.com" + cc + "/redeem?ctx=apps&code=" + encodeURIComponent(it.code);
+}
+
+function mk(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function btn(cls, text, fn) {
+  const b = mk("button", cls, text); b.type = "button"; b.onclick = fn; return b;
+}
+
+function renderTabs() {
+  const box = $("tabs"); box.textContent = "";
+  FILTERS.forEach(([k, label]) => {
+    const n = items.filter(i => match(i, k)).length;
+    box.appendChild(btn("tab" + (filter === k ? " on" : ""), label + " " + n, () => { filter = k; render(); }));
+  });
+}
+function match(it, k) {
+  if (k === "todo") return !it.claimed && !isExpired(it);
+  if (k === "done") return it.claimed;
+  if (k === "expired") return isExpired(it);
+  return true;
+}
+
+function card(it) {
+  const c = mk("div", "card item" + (it.claimed ? " claimed" : ""));
+  const top = mk("div", "top");
+  top.appendChild(mk("div", "name", it.name));
+  c.appendChild(top);
+  c.appendChild(mk("div", "code", it.code));
+
+  const tags = mk("div", "tags");
+  tags.appendChild(mk("span", "tag", REGIONS[it.region] || it.region));
+  const d = daysLeft(it.expiry);
+  if (d === null) tags.appendChild(mk("span", "tag", "长期有效"));
+  else if (d < 0) tags.appendChild(mk("span", "tag bad", "已过期 " + it.expiry));
+  else if (d <= 3) tags.appendChild(mk("span", "tag warn", "剩余 " + d + " 天"));
+  else tags.appendChild(mk("span", "tag", "有效至 " + it.expiry));
+  if (it.claimed) tags.appendChild(mk("span", "tag ok", "已领取"));
+  c.appendChild(tags);
+
+  const acts = mk("div", "acts");
+  acts.appendChild(btn("ghost", "复制", async () => { await copyText(it.code); toast("已复制兑换码"); }));
+  acts.appendChild(btn("primary", "一键兑换", () => {
+    copyText(it.code);
+    window.open(redeemURL(it), "_blank", "noopener,noreferrer");
+    toast("已复制并打开兑换页面");
+  }));
+  acts.appendChild(btn("ghost", it.claimed ? "取消已领" : "标记已领", () => {
+    it.claimed = !it.claimed; save(); render();
+  }));
+  acts.appendChild(btn("del", "删除", () => {
+    if (confirm("确定删除「" + it.name + "」？")) { items = items.filter(x => x.id !== it.id); save(); render(); }
+  }));
+  c.appendChild(acts);
+  return c;
+}
+
+function render() {
+  renderTabs();
+  const q = $("search").value.trim().toLowerCase();
+  const list = items.filter(i => match(i, filter) &&
+    (!q || i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q)));
+  const box = $("list"); box.textContent = "";
+  if (!list.length) { box.appendChild(mk("div", "empty", items.length ? "没有符合条件的兑换码" : "还没有兑换码，先在上方添加一个吧")); return; }
+  list.forEach(i => box.appendChild(card(i)));
+}
+
+$("form").onsubmit = e => {
+  e.preventDefault();
+  const name = $("name").value.trim(), code = $("code").value.trim();
+  if (!name || !code) return;
+  if (items.some(i => i.code.toLowerCase() === code.toLowerCase() && i.region === $("region").value)) {
+    toast("该兑换码已存在"); return;
+  }
+  items.unshift({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    name, code, region: $("region").value, expiry: $("expiry").value, claimed: false });
+  save(); e.target.reset(); render(); toast("已添加");
+};
+$("search").oninput = render;
+$("export").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(items, null, 2)], { type: "application/json" }));
+  a.download = "redeem-codes.json"; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+};
+$("import").onclick = () => $("file").click();
+$("file").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data)) throw 0;
+    let added = 0;
+    data.forEach(d => {
+      if (d && d.name && d.code && !items.some(i => i.code.toLowerCase() === String(d.code).toLowerCase() && i.region === (REGIONS[d.region] ? d.region : "all"))) {
+        items.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + added, name: String(d.name), code: String(d.code),
+          region: REGIONS[d.region] ? d.region : "all",
+          expiry: /^\d{4}-\d{2}-\d{2}$/.test(d.expiry || "") ? d.expiry : "", claimed: !!d.claimed });
+        added++;
+      }
+    });
+    save(); render(); toast("已导入 " + added + " 条");
+  } catch (err) { toast("文件格式不正确"); }
+  e.target.value = "";
+};
+render();
+</script>
+</body>
+</html>
